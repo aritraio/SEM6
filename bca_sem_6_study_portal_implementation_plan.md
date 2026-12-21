@@ -539,7 +539,7 @@ html[data-theme="light"] { color-scheme: light; /* …light tokens… */ }
   - `remarkPlugins`: `remarkGfm`, `remarkMath`, `remarkDirective`, `remarkDirectivesToComponents` (custom, Section 5.2). In `variant="ai"`: same minus directives, and Mermaid fences render as plain code (never execute diagrams from AI output).
   - `rehypePlugins`: `rehypeSlug`, `[rehypeKatex, { throwOnError: false, strict: false }]`. **No `rehype-raw`, no `dangerouslySetInnerHTML` anywhere.**
 - **Component mapping:**
-  - `h2/h3`: slug ids (from `rehype-slug`) + subtle anchor link; collected for TOC.
+  - `h2/h3`: slug ids (from `rehype-slug`) + subtle anchor link; collected for TOC. The leading `h1` of study content is not rendered (ModulePage supplies the single page H1 from `curriculum.ts`).
   - `table`: wrapped in labeled, focusable `div.table-scroll` (`overflow-x-auto`, `tabIndex={0}`, `role="region"`).
   - `a`: external links get `target="_blank" rel="noopener noreferrer"` and an external-link icon hint; internal links use router where applicable.
   - `img`: `loading="lazy"`, `decoding="async"`, `max-width: 100%`.
@@ -652,7 +652,7 @@ $$ … $$
 … 3–5 exercises total, mixed short/long/numerical …
 ````
 
-- Module metadata (code, module n/5, hours, COs, Bloom, credits) is NOT duplicated in Markdown; `ModulePage` renders it from `curriculum.ts` above the content. H1 must exactly equal `Module N: <canonical title>`.
+- Module metadata (code, module n/5, hours, COs, Bloom, credits) is NOT duplicated in Markdown; `ModulePage` renders it from `curriculum.ts` above the content and renders the title as the page's single `<h1>`. The file's leading H1 must exactly equal `Module N: <canonical title>` (used by validation) but is **skipped during rendering** by `MarkdownRenderer` on ModulePage so no duplicate H1 appears.
 - `## 0. Syllabus Map` checkboxes are informational study checklists (rendered disabled/read-only via CSS/ARIA or as plain list; do not persist them separately in v1; module completion is separate).
 
 ### 5.6 Content Quality Bar
