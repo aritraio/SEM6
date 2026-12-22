@@ -1,4 +1,4 @@
-# BCA Sem-6 Hub
+# Study Hub
 
 A mobile-first, offline-capable **Progressive Web App (PWA)** study portal for **Brainware University BCA Semester VI (2024 scheme)** — featuring **25 complete, validated syllabus module notes**, KaTeX math, lazy Mermaid diagrams, collapsible practice exercises, a bring-your-own-key (BYOK) Gemini AI quizzer, global offline search, and a local **Project-II (`BCA68120`)** workspace.
 
@@ -12,7 +12,7 @@ A mobile-first, offline-capable **Progressive Web App (PWA)** study portal for *
 - **Mobile-first offline PWA** — full offline precache (`~4.74 MB`), self-hosted Latin variable fonts (Plus Jakarta Sans, JetBrains Mono), Midnight Scholar dark theme (default), warm-paper light theme, live System theme option, 100%/110%/125% text scaling, install prompt + iOS Add-to-Home-Screen guide, prompt-based SW update toast, and zero horizontal overflow at 320px/125% scale.
 - **Study tools** — Home progress ring, subject pages (COs, bloom levels, books), module TOC sheet, reading progress bar, mark complete with undo toast, prev/next links, print-friendly module view, and **MiniSearch** global offline search (`Ctrl/Cmd+K` or `/`) with heading-anchor jump and highlight.
 - **BYOK Gemini AI Quizzer** — grounded strictly in the selected module's notes, supporting:
-  - **MCQ** (5 questions, client-side Fisher–Yates shuffle, instant local grading + explanations)
+  - **MCQ** (5, 10, 15, or 20 questions — default 10 — across one or more modules, per-question timer of 60s/90s/120s, client-side Fisher–Yates shuffle, instant local grading + explanations)
   - **Math / Numerical** (hint toggle, deterministic exact/tolerance check skipping the grader call when no working is given, or step-by-step rubric grading)
   - **Viva / Long-answer** (20-char min guard, rubric grading out of 5, missing-keyword chips, model answer)
 - **Project-II Hub (`BCA68120`)** — editable overview/objectives/tech stack/team roles, safe `http(s)` URL preview, CO-tagged milestones with overdue chips & status cycling, work log with total duration, INR expense tracker & budget remaining, offline static BCA viva kit, and AI Viva Simulator (strips personal contact details).

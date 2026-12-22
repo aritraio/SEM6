@@ -447,7 +447,7 @@ export default function SettingsPage() {
                 type="text"
                 value={customModel}
                 onChange={(e) => setCustomModel(e.target.value)}
-                placeholder="e.g. gemini-2.5-flash"
+                placeholder="e.g. gemini-3.8-flash"
                 className="min-h-11 min-w-0 flex-1 rounded-xl border border-line bg-surface-2 px-3.5 py-2.5 font-mono text-base text-fg placeholder:font-sans placeholder:text-muted/70"
               />
               <Button

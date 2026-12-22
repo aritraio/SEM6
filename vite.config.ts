@@ -57,8 +57,8 @@ export default defineConfig({
     VitePWA({
       registerType: 'prompt',
       manifest: {
-        name: 'BCA Sem-6 Hub',
-        short_name: 'BCA6 Hub',
+        name: 'Study Hub',
+        short_name: 'Study Hub',
         description:
           'Offline-first mobile study portal for Brainware University BCA Semester VI with notes, math, diagrams, AI quizzer, and Project-II workspace.',
         lang: 'en-IN',

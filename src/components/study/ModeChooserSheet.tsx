@@ -13,7 +13,7 @@ const MODE_OPTIONS: readonly {
   {
     mode: 'mcq',
     title: 'MCQ',
-    description: '5 questions · instant explanations',
+    description: '10 questions · instant explanations',
     icon: ListChecks,
   },
   {

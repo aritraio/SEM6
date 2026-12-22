@@ -123,4 +123,29 @@ describe('storageService', () => {
     expect(window.localStorage.getItem(STORAGE_KEYS.apiKeyLocal)).toBeNull();
     expect(window.localStorage.getItem(STORAGE_KEYS.settings)).toBeNull();
   });
+
+  it('migrates deprecated Gemini 2.5 preset models to active Gemini 3 equivalents', () => {
+    window.localStorage.setItem(
+      STORAGE_KEYS.settings,
+      JSON.stringify({ schemaVersion: 1, theme: 'dark', model: 'gemini-2.5-flash', fontScale: 100 }),
+    );
+    expect(loadSettings().data.model).toBe('gemini-3.8-flash');
+
+    window.localStorage.setItem(
+      STORAGE_KEYS.settings,
+      JSON.stringify({
+        schemaVersion: 1,
+        theme: 'dark',
+        model: 'gemini-2.5-flash-lite',
+        fontScale: 100,
+      }),
+    );
+    expect(loadSettings().data.model).toBe('gemini-3.5-flash-lite');
+
+    window.localStorage.setItem(
+      STORAGE_KEYS.settings,
+      JSON.stringify({ schemaVersion: 1, theme: 'dark', model: 'custom-model-id', fontScale: 100 }),
+    );
+    expect(loadSettings().data.model).toBe('custom-model-id');
+  });
 });

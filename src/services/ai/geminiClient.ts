@@ -68,6 +68,7 @@ export interface GenerateJsonParams<T> {
   responseSchema?: Record<string, unknown>;
   maxOutputTokens?: number;
   temperature?: number;
+  timeoutMs?: number;
   signal?: AbortSignal;
   deps?: ClientDeps;
 }
@@ -172,7 +173,7 @@ interface GeminiResponsePayload {
   candidates?: {
     finishReason?: string;
     content?: {
-      parts?: { text?: string }[];
+      parts?: { text?: string; thought?: boolean }[];
     };
   }[];
 }
@@ -192,6 +193,7 @@ function extractResponseText(payload: GeminiResponsePayload): string {
     throw new AiError('TRUNCATED', AI_ERROR_MESSAGES.TRUNCATED);
   }
   const text = (candidate.content?.parts ?? [])
+    .filter((p) => !p.thought)
     .map((p) => (typeof p.text === 'string' ? p.text : ''))
     .join('')
     .trim();
@@ -208,7 +210,7 @@ export async function generateJson<T>(params: GenerateJsonParams<T>): Promise<T>
     params.deps?.isOnlineImpl ??
     (() => (typeof navigator === 'undefined' ? true : navigator.onLine));
   const sleep = params.deps?.sleepImpl ?? defaultSleep;
-  const timeoutMs = params.deps?.timeoutMs ?? REQUEST_TIMEOUT_MS;
+  const timeoutMs = params.deps?.timeoutMs ?? params.timeoutMs ?? REQUEST_TIMEOUT_MS;
 
   const key = keyGetter();
   if (!key) {
@@ -220,11 +222,13 @@ export async function generateJson<T>(params: GenerateJsonParams<T>): Promise<T>
 
   const url = `${API_BASE}/${encodeURIComponent(params.model.trim())}:generateContent`;
   const generationConfig: Record<string, unknown> = {
-    temperature: params.temperature ?? 0.35,
     topP: 0.95,
     maxOutputTokens: params.maxOutputTokens ?? 2048,
     responseMimeType: 'application/json',
   };
+  if (params.temperature !== undefined) {
+    generationConfig.temperature = params.temperature;
+  }
   if (params.responseSchema) {
     generationConfig.responseSchema = params.responseSchema;
   }

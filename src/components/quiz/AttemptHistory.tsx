@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Dialog } from '@/components/ui/Dialog';
 import { EmptyState } from '@/components/ui/EmptyState';
-import { getModuleById } from '@/data/curriculum';
+import { formatModulesShort, resolveAttemptModules } from '@/lib/quizConfig';
 import type { QuizAttempt, QuizMode } from '@/types';
 
 const MODE_META: Record<QuizMode, { label: string; icon: typeof ListChecks }> = {
@@ -57,15 +57,20 @@ export function AttemptHistory({
         <EmptyState
           icon={<History className="h-6 w-6" aria-hidden="true" />}
           title="No practice attempts yet"
-          description="Pick a module above and try 5 quick MCQs, a worked numerical, or a 5-mark viva."
+          description="Pick one or more modules above and try an MCQ quiz, a worked numerical, or a 5-mark viva."
         />
       ) : (
         <div className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-surface">
           {latest.map((attempt) => {
             const meta = MODE_META[attempt.mode];
             const Icon = meta.icon;
-            const mod = getModuleById(attempt.moduleId);
-            const title = mod ? `${mod.subjectCode} · M${mod.number} ${mod.title}` : attempt.moduleId;
+            const mods = resolveAttemptModules(attempt.moduleId);
+            const title =
+              mods.length === 1
+                ? `${mods[0]!.subjectCode} · M${mods[0]!.number} ${mods[0]!.title}`
+                : mods.length > 1
+                  ? `${mods[0]!.subjectCode} · ${formatModulesShort(mods)}`
+                  : attempt.moduleId;
             return (
               <div key={attempt.id} className="flex items-center gap-3 px-4 py-3">
                 <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-surface-2 text-accent">

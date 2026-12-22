@@ -18,7 +18,7 @@ describe('geminiClient', () => {
   it('throws NO_KEY when key missing and OFFLINE when offline', async () => {
     await expect(
       generateJson({
-        model: 'gemini-2.5-flash',
+        model: 'gemini-3.8-flash',
         systemInstruction: 'sys',
         userPrompt: 'usr',
         schema: TestSchema,
@@ -28,7 +28,7 @@ describe('geminiClient', () => {
 
     await expect(
       generateJson({
-        model: 'gemini-2.5-flash',
+        model: 'gemini-3.8-flash',
         systemInstruction: 'sys',
         userPrompt: 'usr',
         schema: TestSchema,
@@ -37,10 +37,27 @@ describe('geminiClient', () => {
     ).rejects.toMatchObject({ code: 'OFFLINE' });
   });
 
-  it('sends key only in x-goog-api-key header (never URL) and strips json fences', async () => {
-    const fetchMock = vi.fn().mockResolvedValue(makeGeminiOk('```json\n{"answer":"ok"}\n```'));
+  it('sends key only in x-goog-api-key header (never URL), omits default temperature, ignores thought parts, and strips json fences', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          candidates: [
+            {
+              finishReason: 'STOP',
+              content: {
+                parts: [
+                  { thought: true, text: 'Internal reasoning draft' },
+                  { text: '```json\n{"answer":"ok"}\n```' },
+                ],
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      ),
+    );
     const result = await generateJson({
-      model: 'gemini-2.5-flash',
+      model: 'gemini-3.8-flash',
       systemInstruction: 'sys',
       userPrompt: 'usr',
       schema: TestSchema,
@@ -52,6 +69,10 @@ describe('geminiClient', () => {
     expect(url).not.toContain(FAKE_KEY);
     expect(url).not.toContain('key=');
     expect((init.headers as Record<string, string>)['x-goog-api-key']).toBe(FAKE_KEY);
+    const parsedBody = JSON.parse(String(init.body)) as {
+      generationConfig: Record<string, unknown>;
+    };
+    expect(parsedBody.generationConfig.temperature).toBeUndefined();
   });
 
   it('retries on 429 then succeeds, and never retries on 400 invalid key', async () => {
@@ -63,7 +84,7 @@ describe('geminiClient', () => {
       .mockResolvedValueOnce(makeGeminiOk('{"answer":"recovered"}'));
 
     const ok = await generateJson({
-      model: 'gemini-2.5-flash',
+      model: 'gemini-3.8-flash',
       systemInstruction: 'sys',
       userPrompt: 'usr',
       schema: TestSchema,
@@ -82,7 +103,7 @@ describe('geminiClient', () => {
     );
     try {
       await generateJson({
-        model: 'gemini-2.5-flash',
+        model: 'gemini-3.8-flash',
         systemInstruction: 'sys',
         userPrompt: 'usr',
         schema: TestSchema,
@@ -117,7 +138,7 @@ describe('geminiClient', () => {
       const fetchMock = vi.fn().mockImplementation(async () => c.res());
       await expect(
         generateJson({
-          model: 'gemini-2.5-flash',
+          model: 'gemini-3.8-flash',
           systemInstruction: 'sys',
           userPrompt: 'usr',
           schema: TestSchema,
@@ -137,7 +158,7 @@ describe('geminiClient', () => {
     controller.abort();
     await expect(
       generateJson({
-        model: 'gemini-2.5-flash',
+        model: 'gemini-3.8-flash',
         systemInstruction: 'sys',
         userPrompt: 'usr',
         schema: TestSchema,
@@ -154,7 +175,7 @@ describe('geminiClient', () => {
     );
     await expect(
       generateJson({
-        model: 'gemini-2.5-flash',
+        model: 'gemini-3.8-flash',
         systemInstruction: 'sys',
         userPrompt: 'usr',
         schema: TestSchema,
@@ -170,15 +191,15 @@ describe('geminiClient', () => {
 
   it('tests connection via GET with header auth and no key in URL', async () => {
     const fetchMock = vi.fn().mockResolvedValue(
-      new Response(JSON.stringify({ name: 'models/gemini-2.5-flash', displayName: 'Gemini 2.5 Flash' }), {
+      new Response(JSON.stringify({ name: 'models/gemini-3.8-flash', displayName: 'Gemini 3.8 Flash' }), {
         status: 200,
       }),
     );
-    const res = await testConnection('gemini-2.5-flash', {
+    const res = await testConnection('gemini-3.8-flash', {
       overrideKey: FAKE_KEY,
       deps: { fetchImpl: fetchMock, isOnlineImpl: () => true },
     });
-    expect(res).toEqual({ modelId: 'gemini-2.5-flash', displayName: 'Gemini 2.5 Flash' });
+    expect(res).toEqual({ modelId: 'gemini-3.8-flash', displayName: 'Gemini 3.8 Flash' });
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(init.method).toBe('GET');
     expect(url).not.toContain(FAKE_KEY);

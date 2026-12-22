@@ -1,5 +1,10 @@
 import { z } from 'zod';
-import { DEFAULT_MODEL_ID, MAX_ATTEMPTS, MAX_VIVA_SESSIONS } from '@/lib/constants';
+import {
+  DEFAULT_MODEL_ID,
+  MAX_ATTEMPTS,
+  MAX_VIVA_SESSIONS,
+  QUESTION_COUNT_OPTIONS,
+} from '@/lib/constants';
 import type { ProgressData, ProjectData, ProjectMilestone, SettingsData } from '@/types';
 
 // Keep Zod strictly CSP-safe (no `new Function` eval probe under `script-src 'self'`).
@@ -202,8 +207,16 @@ export const McqQuestionSchema = z
     }
   });
 
+const MAX_MCQ_COUNT = Math.max(...QUESTION_COUNT_OPTIONS);
+
+export function createMcqQuizSchema(count: number) {
+  return z.object({
+    questions: z.array(McqQuestionSchema).length(count),
+  });
+}
+
 export const McqQuizSchema = z.object({
-  questions: z.array(McqQuestionSchema).length(5),
+  questions: z.array(McqQuestionSchema).min(1).max(MAX_MCQ_COUNT),
 });
 
 export const MathProblemSchema = z.object({

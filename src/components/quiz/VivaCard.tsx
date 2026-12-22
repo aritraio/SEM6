@@ -17,6 +17,7 @@ export interface VivaCardProps {
   grading: boolean;
   result: GradeResult | null;
   online: boolean;
+  timedOut?: boolean;
   onSubmit: (answer: string) => void;
   onFinish: () => void;
   finishLabel?: string;
@@ -27,6 +28,7 @@ export function VivaCard({
   grading,
   result,
   online,
+  timedOut = false,
   onSubmit,
   onFinish,
   finishLabel = 'See summary',
@@ -87,6 +89,15 @@ export function VivaCard({
                 : 'Ready to submit for rubric grading.'}
             </p>
           </div>
+
+          {timedOut && (
+            <p
+              role="status"
+              className="rounded-xl border border-[color-mix(in_srgb,var(--hue-amber)_35%,transparent)] bg-[color-mix(in_srgb,var(--hue-amber)_10%,var(--surface))] px-3.5 py-2.5 text-xs font-medium text-warning"
+            >
+              Time&apos;s up — your answer is preserved. Finish up and submit when ready.
+            </p>
+          )}
 
           {!online && (
             <p className="text-xs text-warning">

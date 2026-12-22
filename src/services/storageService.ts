@@ -1,5 +1,5 @@
 import type { z } from 'zod';
-import { MAX_IMPORT_BYTES, STORAGE_KEYS } from '@/lib/constants';
+import { LEGACY_MODEL_MIGRATIONS, MAX_IMPORT_BYTES, STORAGE_KEYS } from '@/lib/constants';
 import {
   createDefaultProgress,
   createDefaultProject,
@@ -145,8 +145,14 @@ function writeRecord<T>(key: string, value: T): WriteResult {
   }
 }
 
+function migrateSettingsModel(settings: SettingsData): SettingsData {
+  const replacement = LEGACY_MODEL_MIGRATIONS[settings.model];
+  return replacement ? { ...settings, model: replacement } : settings;
+}
+
 export function loadSettings(): ReadResult<SettingsData> {
-  return readRecord(STORAGE_KEYS.settings, SettingsSchema, createDefaultSettings);
+  const res = readRecord(STORAGE_KEYS.settings, SettingsSchema, createDefaultSettings);
+  return { ...res, data: migrateSettingsModel(res.data) };
 }
 
 export function saveSettings(settings: SettingsData): WriteResult {
@@ -225,14 +231,19 @@ export function parseImportData(jsonText: string): ParseImportResult {
   if (!result.success) {
     return {
       ok: false,
-      error: 'This file does not match the BCA Sem-6 Hub backup format.',
+      error: 'This file does not match the Study Hub backup format.',
     };
   }
 
+  const migratedBundle: ExportBundle = {
+    ...result.data,
+    settings: migrateSettingsModel(result.data.settings),
+  };
+
   return {
     ok: true,
-    bundle: result.data,
-    summary: getImportSummary(result.data),
+    bundle: migratedBundle,
+    summary: getImportSummary(migratedBundle),
   };
 }
 

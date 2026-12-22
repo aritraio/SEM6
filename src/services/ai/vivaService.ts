@@ -18,7 +18,7 @@ export async function generateProjectVivaQuestion(
     userPrompt,
     schema: VivaQuestionSchema,
     responseSchema: VIVA_QUESTION_RESPONSE_SCHEMA,
-    maxOutputTokens: 2048,
+    maxOutputTokens: 3072,
     signal,
     deps,
   });
@@ -45,7 +45,7 @@ export async function gradeProjectVivaAnswer(
     userPrompt,
     schema: GradeResultSchema,
     responseSchema: GRADE_RESULT_RESPONSE_SCHEMA,
-    maxOutputTokens: 2048,
+    maxOutputTokens: 3072,
     signal,
     deps,
   });

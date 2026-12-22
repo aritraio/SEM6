@@ -1,5 +1,5 @@
-import { Sparkles, X } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Clock, Sparkles, X } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { AppShell } from '@/components/layout/AppShell';
 import { MathCard } from '@/components/quiz/MathCard';
@@ -17,6 +17,15 @@ import { useSettings } from '@/context/SettingsContext';
 import { getModule, getSubject } from '@/data/curriculum';
 import { useOnline } from '@/hooks/useOnline';
 import { usePageTitle } from '@/hooks/usePageTitle';
+import { cn } from '@/lib/cn';
+import {
+  buildAttemptModuleId,
+  formatCountdown,
+  formatModulesShort,
+  parseModuleNumbers,
+  parseQuestionCount,
+  parseQuestionTime,
+} from '@/lib/quizConfig';
 import { AI_ERROR_MESSAGES, AiError, type AiErrorCode } from '@/services/ai/geminiClient';
 import {
   checkMathAnswerDeterministically,
@@ -27,7 +36,7 @@ import {
   gradeVivaAnswer,
 } from '@/services/ai/quizService';
 import { hasKey } from '@/services/apiKeyStore';
-import type { GradeResult, MathProblem, McqQuiz, QuizMode, VivaQuestion } from '@/types';
+import type { GradeResult, MathProblem, McqQuiz, ModuleMeta, QuizMode, VivaQuestion } from '@/types';
 import NotFoundPage from './NotFoundPage';
 
 type SessionPhase = 'generating' | 'active' | 'grading' | 'results' | 'error';
@@ -54,12 +63,34 @@ export default function QuizSessionPage() {
   const { recordAttempt } = useProgress();
   const online = useOnline();
 
-  const mod = getModule(code, n);
   const subject = getSubject(code);
+  const moduleNumbers = useMemo(() => {
+    const queryMods = parseModuleNumbers(params.get('modules'));
+    return queryMods ?? parseModuleNumbers(n);
+  }, [n, params]);
+
+  const modules = useMemo<ModuleMeta[]>(() => {
+    if (!subject || !moduleNumbers) return [];
+    return moduleNumbers
+      .map((num) => getModule(subject.code, num))
+      .filter((m): m is ModuleMeta => Boolean(m));
+  }, [subject, moduleNumbers]);
+
+  const isValidSelection = Boolean(subject && moduleNumbers && modules.length === moduleNumbers.length && modules.length > 0);
+  const primaryMod = modules[0];
+  const modulesShort = formatModulesShort(modules);
+  const modulesKey = modules.map((m) => m.id).join(',');
+
   const rawMode = params.get('mode');
   const mode: QuizMode = rawMode === 'math' || rawMode === 'viva' ? rawMode : 'mcq';
+  const questionCount = parseQuestionCount(params.get('count'));
+  const questionTime = parseQuestionTime(params.get('time'));
 
-  usePageTitle(mod ? `${MODE_LABELS[mode]} Quiz · ${mod.subjectCode} M${mod.number}` : 'Quiz');
+  usePageTitle(
+    isValidSelection && subject
+      ? `${MODE_LABELS[mode]} Quiz · ${subject.code} ${modulesShort}`
+      : 'Quiz',
+  );
 
   const [phase, setPhase] = useState<SessionPhase>('generating');
   const [errorCode, setErrorCode] = useState<AiErrorCode | null>(null);
@@ -69,20 +100,34 @@ export default function QuizSessionPage() {
   // Mode payloads
   const [mcqQuiz, setMcqQuiz] = useState<McqQuiz | null>(null);
   const [mcqIdx, setMcqIdx] = useState(0);
-  const [mcqSelected, setMcqSelected] = useState<(number | null)[]>([null, null, null, null, null]);
-  const [mcqSubmitted, setMcqSubmitted] = useState<boolean[]>([false, false, false, false, false]);
+  const [mcqSelected, setMcqSelected] = useState<(number | null)[]>(() =>
+    Array.from({ length: questionCount }, () => null),
+  );
+  const [mcqSubmitted, setMcqSubmitted] = useState<boolean[]>(() =>
+    Array.from({ length: questionCount }, () => false),
+  );
+  const [mcqTimedOut, setMcqTimedOut] = useState<boolean[]>(() =>
+    Array.from({ length: questionCount }, () => false),
+  );
 
   const [mathProblem, setMathProblem] = useState<MathProblem | null>(null);
   const [vivaQuestion, setVivaQuestion] = useState<VivaQuestion | null>(null);
   const [gradeResult, setGradeResult] = useState<GradeResult | null>(null);
   const [lastStudentAnswer, setLastStudentAnswer] = useState('');
+  const [openTimedOut, setOpenTimedOut] = useState(false);
+  const [timeLeft, setTimeLeft] = useState<number>(questionTime);
 
   const abortRef = useRef<AbortController | null>(null);
   const recordedRef = useRef(false);
   const runIdRef = useRef(0);
+  const modulesRef = useRef(modules);
+  useEffect(() => {
+    modulesRef.current = modules;
+  }, [modules]);
 
   const startGeneration = useCallback(() => {
-    if (!mod) return;
+    const activeModules = modulesRef.current;
+    if (activeModules.length === 0) return;
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
@@ -93,12 +138,15 @@ export default function QuizSessionPage() {
     setErrorCode(null);
     setMcqQuiz(null);
     setMcqIdx(0);
-    setMcqSelected([null, null, null, null, null]);
-    setMcqSubmitted([false, false, false, false, false]);
+    setMcqSelected(Array.from({ length: questionCount }, () => null));
+    setMcqSubmitted(Array.from({ length: questionCount }, () => false));
+    setMcqTimedOut(Array.from({ length: questionCount }, () => false));
     setMathProblem(null);
     setVivaQuestion(null);
     setGradeResult(null);
     setLastStudentAnswer('');
+    setOpenTimedOut(false);
+    setTimeLeft(questionTime);
 
     if (!hasKey()) {
       setErrorCode('NO_KEY');
@@ -115,22 +163,44 @@ export default function QuizSessionPage() {
 
     (async () => {
       try {
-        const content = await loadModuleContent(mod.subjectSlug, mod.number);
+        const contents = await Promise.all(
+          activeModules.map((m) => loadModuleContent(m.subjectSlug, m.number)),
+        );
         if (controller.signal.aborted || runIdRef.current !== currentRun) return;
 
         if (mode === 'mcq') {
-          const quiz = await generateMcqQuiz(mod, content, model, controller.signal);
+          const quiz = await generateMcqQuiz(
+            activeModules,
+            contents,
+            model,
+            questionCount,
+            controller.signal,
+          );
           if (controller.signal.aborted || runIdRef.current !== currentRun) return;
           setMcqQuiz(quiz);
+          setMcqSelected(Array.from({ length: quiz.questions.length }, () => null));
+          setMcqSubmitted(Array.from({ length: quiz.questions.length }, () => false));
+          setMcqTimedOut(Array.from({ length: quiz.questions.length }, () => false));
         } else if (mode === 'math') {
-          const prob = await generateMathProblem(mod, content, model, controller.signal);
+          const prob = await generateMathProblem(
+            activeModules,
+            contents,
+            model,
+            controller.signal,
+          );
           if (controller.signal.aborted || runIdRef.current !== currentRun) return;
           setMathProblem(prob);
         } else {
-          const q = await generateVivaQuestion(mod, content, model, controller.signal);
+          const q = await generateVivaQuestion(
+            activeModules,
+            contents,
+            model,
+            controller.signal,
+          );
           if (controller.signal.aborted || runIdRef.current !== currentRun) return;
           setVivaQuestion(q);
         }
+        setTimeLeft(questionTime);
         setPhase('active');
       } catch (err) {
         if (controller.signal.aborted || runIdRef.current !== currentRun) return;
@@ -143,7 +213,9 @@ export default function QuizSessionPage() {
         setPhase('error');
       }
     })();
-  }, [mod, mode, model]);
+    // `modulesKey` intentionally tracks module identity without re-running on array ref changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [modulesKey, mode, model, questionCount, questionTime]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -164,13 +236,41 @@ export default function QuizSessionPage() {
     return () => window.clearInterval(id);
   }, [phase]);
 
+  // Per-question countdown timer (pauses during quit dialog, grading, and after submission).
+  const isCurrentMcqSubmitted = Boolean(mcqSubmitted[mcqIdx]);
+  const isQuestionActive =
+    phase === 'active' &&
+    !quitOpen &&
+    (mode === 'mcq'
+      ? Boolean(mcqQuiz) && !isCurrentMcqSubmitted
+      : (mode === 'math' ? Boolean(mathProblem) : Boolean(vivaQuestion)) && !gradeResult);
+  const timerRunning = isQuestionActive && timeLeft > 0;
+
+  useEffect(() => {
+    if (!timerRunning) return;
+    const id = window.setTimeout(() => {
+      if (timeLeft <= 1) {
+        setTimeLeft(0);
+        if (mode === 'mcq') {
+          setMcqSubmitted((prev) => prev.map((v, i) => (i === mcqIdx ? true : v)));
+          setMcqTimedOut((prev) => prev.map((v, i) => (i === mcqIdx ? true : v)));
+        } else {
+          setOpenTimedOut(true);
+        }
+      } else {
+        setTimeLeft(timeLeft - 1);
+      }
+    }, 1000);
+    return () => window.clearTimeout(id);
+  }, [timerRunning, timeLeft, mode, mcqIdx]);
+
   // Persist completed attempt exactly once when Results mounts.
   useEffect(() => {
-    if (phase !== 'results' || !mod || recordedRef.current) return;
+    if (phase !== 'results' || modules.length === 0 || recordedRef.current) return;
     recordedRef.current = true;
 
     let score = 0;
-    let maxScore = 5;
+    let maxScore: number = questionCount;
     let weakTopics: string[] = [];
 
     if (mode === 'mcq' && mcqQuiz) {
@@ -194,18 +294,24 @@ export default function QuizSessionPage() {
 
     recordAttempt({
       id: `att-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-      moduleId: mod.id,
+      moduleId: buildAttemptModuleId(modules),
       mode,
       score,
       maxScore,
       weakTopics: weakTopics.length > 0 ? weakTopics : undefined,
       createdAt: new Date().toISOString(),
     });
-  }, [phase, mod, mode, mcqQuiz, mcqSelected, gradeResult, recordAttempt]);
+  }, [phase, modules, mode, mcqQuiz, mcqSelected, gradeResult, questionCount, recordAttempt]);
 
-  if (!mod || !subject) {
+  if (!isValidSelection || !subject || !primaryMod) {
     return <NotFoundPage />;
   }
+
+  const backTarget =
+    modules.length === 1
+      ? `/subject/${primaryMod.subjectCode}/module/${primaryMod.number}`
+      : `/subject/${subject.code}`;
+  const backLabel = modules.length === 1 ? 'Back to module' : 'Back to subject';
 
   const handleRequestExit = () => {
     if (phase === 'generating' || phase === 'active' || phase === 'grading') {
@@ -218,7 +324,7 @@ export default function QuizSessionPage() {
   const handleConfirmQuit = () => {
     abortRef.current?.abort();
     setQuitOpen(false);
-    navigate(`/subject/${mod.subjectCode}/module/${mod.number}`);
+    navigate(backTarget);
   };
 
   const handleMathSubmit = async (finalAnswer: string, working: string) => {
@@ -265,7 +371,7 @@ export default function QuizSessionPage() {
     setPhase('grading');
     try {
       const graded = await gradeMathAnswer(
-        mod,
+        modules,
         mathProblem,
         finalAnswer,
         working,
@@ -295,7 +401,7 @@ export default function QuizSessionPage() {
     abortRef.current = controller;
     setPhase('grading');
     try {
-      const graded = await gradeVivaAnswer(mod, vivaQuestion, answer, model, controller.signal);
+      const graded = await gradeVivaAnswer(modules, vivaQuestion, answer, model, controller.signal);
       if (controller.signal.aborted) return;
       setGradeResult(graded);
       setPhase('active');
@@ -306,7 +412,7 @@ export default function QuizSessionPage() {
     }
   };
 
-  const mcqTotal = mcqQuiz?.questions.length ?? 5;
+  const mcqTotal = mcqQuiz?.questions.length ?? questionCount;
   const headerProgress =
     phase === 'results'
       ? 100
@@ -315,6 +421,30 @@ export default function QuizSessionPage() {
         : gradeResult
           ? 100
           : 50;
+
+  const showTimer =
+    phase === 'active' &&
+    (mode === 'mcq'
+      ? Boolean(mcqQuiz)
+      : mode === 'math'
+        ? Boolean(mathProblem) && !gradeResult
+        : Boolean(vivaQuestion) && !gradeResult);
+  const timerTone =
+    timeLeft <= 10
+      ? 'border-[color-mix(in_srgb,var(--hue-rose)_45%,transparent)] bg-[color-mix(in_srgb,var(--hue-rose)_12%,var(--surface))] text-danger'
+      : timeLeft <= 20
+        ? 'border-[color-mix(in_srgb,var(--hue-amber)_45%,transparent)] bg-[color-mix(in_srgb,var(--hue-amber)_12%,var(--surface))] text-warning'
+        : 'border-line bg-surface-2 text-fg';
+
+  const timerAnnouncement = isQuestionActive
+    ? timeLeft === 30
+      ? '30 seconds remaining'
+      : timeLeft === 10
+        ? '10 seconds remaining'
+        : timeLeft === 0
+          ? "Time's up"
+          : ''
+    : '';
 
   let resultScore = 0;
   let resultMax = 5;
@@ -337,11 +467,17 @@ export default function QuizSessionPage() {
     reviewItems = mcqQuiz.questions.map((q, idx) => {
       const chosen = mcqSelected[idx];
       const ok = chosen === q.correctIndex;
+      const timedOut = Boolean(mcqTimedOut[idx]);
       return {
         label: `Q${idx + 1}`,
         correct: ok,
         questionPreview: q.question,
-        yourAnswer: chosen !== null && chosen !== undefined ? `${LETTERS[chosen]}. ${q.options[chosen]}` : 'Skipped',
+        yourAnswer:
+          chosen !== null && chosen !== undefined
+            ? `${LETTERS[chosen]}. ${q.options[chosen]}`
+            : timedOut
+              ? 'Unanswered (time up)'
+              : 'Skipped',
         correctAnswer: `${LETTERS[q.correctIndex]}. ${q.options[q.correctIndex]}`,
         explanation: q.explanation,
       };
@@ -361,7 +497,8 @@ export default function QuizSessionPage() {
     ];
   }
 
-  const keyOrModelError = errorCode === 'NO_KEY' || errorCode === 'INVALID_KEY' || errorCode === 'MODEL_NOT_FOUND';
+  const keyOrModelError =
+    errorCode === 'NO_KEY' || errorCode === 'INVALID_KEY' || errorCode === 'MODEL_NOT_FOUND';
 
   return (
     <AppShell
@@ -378,13 +515,27 @@ export default function QuizSessionPage() {
                   ? 'Quiz complete'
                   : mode === 'mcq'
                     ? `MCQ · Question ${mcqIdx + 1} of ${mcqTotal}`
-                    : `${MODE_LABELS[mode]} · M${mod.number}`}
+                    : `${MODE_LABELS[mode]} · ${modulesShort}`}
               </p>
             </div>
-            <div className="hidden sm:block">
-              <Button variant="ghost" size="sm" onClick={handleRequestExit}>
-                Quit
-              </Button>
+            <div className="flex shrink-0 items-center gap-2">
+              {showTimer && (
+                <span
+                  aria-label={`Time left: ${formatCountdown(timeLeft)}`}
+                  className={cn(
+                    'inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-bold tabular-nums',
+                    timerTone,
+                  )}
+                >
+                  <Clock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  {formatCountdown(timeLeft)}
+                </span>
+              )}
+              <div className="hidden sm:block">
+                <Button variant="ghost" size="sm" onClick={handleRequestExit}>
+                  Quit
+                </Button>
+              </div>
             </div>
           </div>
           <div className="mx-auto max-w-2xl px-4 pb-2 sm:px-6">
@@ -399,14 +550,22 @@ export default function QuizSessionPage() {
       }
     >
       <div className="mx-auto max-w-2xl space-y-5">
+        <span className="sr-only" role="status" aria-live="polite">
+          {timerAnnouncement}
+        </span>
+
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="truncate text-xs font-semibold text-muted">
-            {subject.shortName} · M{mod.number} · {mod.title}
+            {subject.shortName} ·{' '}
+            {modules.length === 1
+              ? `M${primaryMod.number} · ${primaryMod.title}`
+              : modulesShort}
           </p>
         </div>
 
         <h1 className="sr-only">
-          {MODE_LABELS[mode]} quiz for {mod.title}
+          {MODE_LABELS[mode]} quiz for{' '}
+          {modules.length === 1 ? primaryMod.title : `${subject.shortName} (${modulesShort})`}
         </h1>
 
         {phase === 'generating' && (
@@ -440,43 +599,52 @@ export default function QuizSessionPage() {
                     Open Settings
                   </Link>
                 ) : (
-                  <Button variant="primary" disabled={!online && errorCode === 'OFFLINE'} onClick={startGeneration}>
+                  <Button
+                    variant="primary"
+                    disabled={!online && errorCode === 'OFFLINE'}
+                    onClick={startGeneration}
+                  >
                     Retry
                   </Button>
                 )}
                 <Link
-                  to={`/subject/${mod.subjectCode}/module/${mod.number}`}
+                  to={backTarget}
                   className="inline-flex min-h-11 items-center justify-center rounded-xl border border-line bg-surface-2 px-4 py-2 text-base font-semibold text-fg hover:border-accent/40"
                 >
-                  Back to module
+                  {backLabel}
                 </Link>
               </>
             }
           />
         )}
 
-        {(phase === 'active' || phase === 'grading') && mode === 'mcq' && mcqQuiz && mcqQuiz.questions[mcqIdx] && (
-          <McqCard
-            question={mcqQuiz.questions[mcqIdx]!}
-            index={mcqIdx}
-            total={mcqTotal}
-            selectedIndex={mcqSelected[mcqIdx] ?? null}
-            submitted={Boolean(mcqSubmitted[mcqIdx])}
-            onSelect={(optIdx) => {
-              setMcqSelected((prev) => prev.map((v, i) => (i === mcqIdx ? optIdx : v)));
-            }}
-            onSubmit={() => {
-              setMcqSubmitted((prev) => prev.map((v, i) => (i === mcqIdx ? true : v)));
-            }}
-            onNext={() => {
-              if (mcqIdx < mcqTotal - 1) {
-                setMcqIdx((i) => i + 1);
-              } else {
-                setPhase('results');
-              }
-            }}
-          />
-        )}
+        {(phase === 'active' || phase === 'grading') &&
+          mode === 'mcq' &&
+          mcqQuiz &&
+          mcqQuiz.questions[mcqIdx] && (
+            <McqCard
+              question={mcqQuiz.questions[mcqIdx]!}
+              index={mcqIdx}
+              total={mcqTotal}
+              selectedIndex={mcqSelected[mcqIdx] ?? null}
+              submitted={Boolean(mcqSubmitted[mcqIdx])}
+              timedOut={Boolean(mcqTimedOut[mcqIdx])}
+              onSelect={(optIdx) => {
+                setMcqSelected((prev) => prev.map((v, i) => (i === mcqIdx ? optIdx : v)));
+              }}
+              onSubmit={() => {
+                setMcqSubmitted((prev) => prev.map((v, i) => (i === mcqIdx ? true : v)));
+              }}
+              onNext={() => {
+                if (mcqIdx < mcqTotal - 1) {
+                  setMcqIdx((i) => i + 1);
+                  setTimeLeft(questionTime);
+                } else {
+                  setPhase('results');
+                }
+              }}
+            />
+          )}
 
         {(phase === 'active' || phase === 'grading') && mode === 'math' && mathProblem && (
           <MathCard
@@ -484,6 +652,7 @@ export default function QuizSessionPage() {
             grading={phase === 'grading'}
             result={gradeResult}
             online={online}
+            timedOut={openTimedOut}
             onSubmit={(ans, wrk) => {
               void handleMathSubmit(ans, wrk);
             }}
@@ -497,6 +666,7 @@ export default function QuizSessionPage() {
             grading={phase === 'grading'}
             result={gradeResult}
             online={online}
+            timedOut={openTimedOut}
             onSubmit={(ans) => {
               void handleVivaSubmit(ans);
             }}
@@ -506,7 +676,8 @@ export default function QuizSessionPage() {
 
         {phase === 'results' && (
           <ResultsScreen
-            module={mod}
+            module={primaryMod}
+            modules={modules}
             score={resultScore}
             maxScore={resultMax}
             weakTopics={weakTopics}

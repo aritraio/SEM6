@@ -292,4 +292,83 @@ describe('Quiz UI components', () => {
       'false',
     );
   });
+
+  it('QuizLauncherPage supports multi-module toggle, Select all, question count (5/10/15/20), and timer (60/90/120)', async () => {
+    const user = userEvent.setup();
+    saveKey('test-fake-gemini-key-0123456789', true);
+    renderWithProviders(<QuizLauncherPage />);
+
+    // Default count = 10 and default timer = 90s
+    expect(screen.getByRole('radio', { name: '10' })).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByRole('radio', { name: '90s' })).toHaveAttribute('aria-checked', 'true');
+
+    // All 4 count options and 3 timer options exist
+    for (const label of ['5', '10', '15', '20', '60s', '90s', '120s']) {
+      expect(screen.getByRole('radio', { name: label })).toBeInTheDocument();
+    }
+
+    // Cannot deselect the last remaining module (M1 starts selected)
+    const m1 = screen.getByRole('button', { name: /^M1/ });
+    const m3 = screen.getByRole('button', { name: /^M3/ });
+    expect(m1).toHaveAttribute('aria-pressed', 'true');
+    await user.click(m1);
+    expect(m1).toHaveAttribute('aria-pressed', 'true');
+
+    // Toggle multiple modules on and off
+    await user.click(m3);
+    expect(m3).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText(/Selected \(2\):/)).toBeInTheDocument();
+
+    // Select all then reset to Only M1
+    await user.click(screen.getByRole('button', { name: 'Select all' }));
+    expect(screen.getByText(/All 5 modules/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Only M1' }));
+    expect(screen.getByRole('button', { name: /^M1/ })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: /^M3/ })).toHaveAttribute('aria-pressed', 'false');
+
+    // Select 20 questions and 60s timer
+    await user.click(screen.getByRole('radio', { name: '20' }));
+    await user.click(screen.getByRole('radio', { name: '60s' }));
+    expect(
+      screen.getByText('20 multiple-choice questions with instant explanations (60s each).'),
+    ).toBeInTheDocument();
+  });
+
+  it('McqCard shows timeout feedback when unanswered', () => {
+    render(
+      <McqCard
+        question={sampleMcq}
+        index={0}
+        total={10}
+        selectedIndex={null}
+        submitted
+        timedOut
+        onSelect={vi.fn()}
+        onSubmit={vi.fn()}
+        onNext={vi.fn()}
+      />,
+    );
+    expect(screen.getByText(/Time's up · No answer selected/)).toBeInTheDocument();
+  });
+
+  it('ResultsScreen shows combined scope and subject link for multi-module sessions', () => {
+    const mod1 = getModule('BCA60117', 1)!;
+    const mod3 = getModule('BCA60117', 3)!;
+    renderWithProviders(
+      <ResultsScreen
+        module={mod1}
+        modules={[mod1, mod3]}
+        score={8}
+        maxScore={10}
+        weakTopics={[]}
+        reviewItems={[]}
+        onTryAgain={vi.fn()}
+      />,
+    );
+    expect(screen.getByText('BCA60117 · M1, M3')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Back to subject' })).toHaveAttribute(
+      'href',
+      '/subject/BCA60117',
+    );
+  });
 });

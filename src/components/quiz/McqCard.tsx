@@ -18,6 +18,7 @@ export interface McqCardProps {
   total: number;
   selectedIndex: number | null;
   submitted: boolean;
+  timedOut?: boolean;
   onSelect: (optionIndex: number) => void;
   onSubmit: () => void;
   onNext: () => void;
@@ -29,6 +30,7 @@ export function McqCard({
   total,
   selectedIndex,
   submitted,
+  timedOut = false,
   onSelect,
   onSubmit,
   onNext,
@@ -148,12 +150,16 @@ export function McqCard({
             {isCorrect ? (
               <>
                 <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-                Correct
+                {timedOut ? "Time's up · Correct" : 'Correct'}
               </>
             ) : (
               <>
                 <XCircle className="h-4 w-4" aria-hidden="true" />
-                Incorrect · Correct answer: {LETTERS[question.correctIndex]}
+                {timedOut && selectedIndex === null
+                  ? `Time's up · No answer selected · Correct answer: ${LETTERS[question.correctIndex]}`
+                  : timedOut
+                    ? `Time's up · Incorrect · Correct answer: ${LETTERS[question.correctIndex]}`
+                    : `Incorrect · Correct answer: ${LETTERS[question.correctIndex]}`}
               </>
             )}
           </p>

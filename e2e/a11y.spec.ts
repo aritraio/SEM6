@@ -41,7 +41,7 @@ async function applyTheme(page: Page, theme: 'dark' | 'light') {
   await page.addInitScript((pref) => {
     window.localStorage.setItem(
       'bca6:v1:settings',
-      JSON.stringify({ schemaVersion: 1, theme: pref, model: 'gemini-2.5-flash', fontScale: 100 }),
+      JSON.stringify({ schemaVersion: 1, theme: pref, model: 'gemini-3.8-flash', fontScale: 100 }),
     );
   }, theme);
 }
@@ -99,7 +99,7 @@ for (const theme of ['dark', 'light'] as const) {
         }),
       });
     });
-    await page.goto('/#/quiz/BCA60117/3?mode=mcq');
+    await page.goto('/#/quiz/BCA60117/3?mode=mcq&count=5');
     await expect(page.getByRole('button', { name: 'Submit answer' })).toBeVisible();
     for (let i = 0; i < 5; i += 1) {
       await page.getByText('Option A', { exact: true }).click();
@@ -121,7 +121,7 @@ test('supports keyboard-only skip link, reduced motion, and 320px 125% text refl
   await page.addInitScript(() => {
     window.localStorage.setItem(
       'bca6:v1:settings',
-      JSON.stringify({ schemaVersion: 1, theme: 'dark', model: 'gemini-2.5-flash', fontScale: 125 }),
+      JSON.stringify({ schemaVersion: 1, theme: 'dark', model: 'gemini-3.8-flash', fontScale: 125 }),
     );
   });
 

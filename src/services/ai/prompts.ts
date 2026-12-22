@@ -1,6 +1,8 @@
+import { DEFAULT_QUESTION_COUNT } from '@/lib/constants';
 import type { MathProblem, ModuleMeta, ProjectData, VivaQuestion } from '@/types';
 
-const MAX_CONTEXT_CHARS = 30_000;
+const MAX_SINGLE_CONTEXT_CHARS = 30_000;
+const MAX_TOTAL_CONTEXT_CHARS = 100_000;
 
 /**
  * Strips directive wrapper lines (`:::formula{...}`, `::::exercise{...}`, `:::`)
@@ -15,24 +17,48 @@ export function cleanModuleContent(raw: string): string {
     .trim();
 }
 
+function truncateContent(cleaned: string, maxChars: number): {
+  content: string;
+  truncated: boolean;
+} {
+  if (cleaned.length <= maxChars) {
+    return { content: cleaned, truncated: false };
+  }
+  const slice = cleaned.slice(0, maxChars);
+  const lastHeading = slice.lastIndexOf('\n## ');
+  const cutAt = lastHeading > maxChars * 0.5 ? lastHeading : slice.lastIndexOf('\n');
+  return {
+    content:
+      (cutAt > 0 ? slice.slice(0, cutAt) : slice) +
+      '\n\n[Note: Remaining content truncated to stay within context limits.]',
+    truncated: true,
+  };
+}
+
+function toModuleArray(modOrMods: ModuleMeta | readonly ModuleMeta[]): readonly ModuleMeta[] {
+  return Array.isArray(modOrMods) ? modOrMods : [modOrMods as ModuleMeta];
+}
+
+function toContentArray(contentOrContents: string | readonly string[]): readonly string[] {
+  return Array.isArray(contentOrContents) ? contentOrContents : [contentOrContents as string];
+}
+
+function courseLabelForModules(modules: readonly ModuleMeta[]): string {
+  const first = modules[0]!;
+  if (modules.length === 1) {
+    return `${first.subjectCode}, Module ${first.number}: ${first.title}`;
+  }
+  const nums = modules.map((m) => `M${m.number}`).join(', ');
+  return `${first.subjectCode}, Modules ${nums}`;
+}
+
 export function buildQuizContext(mod: ModuleMeta, rawContent: string): {
   metadata: string;
   content: string;
   truncated: boolean;
 } {
   const cleaned = cleanModuleContent(rawContent);
-  let content = cleaned;
-  let truncated = false;
-
-  if (cleaned.length > MAX_CONTEXT_CHARS) {
-    truncated = true;
-    const slice = cleaned.slice(0, MAX_CONTEXT_CHARS);
-    const lastHeading = slice.lastIndexOf('\n## ');
-    const cutAt = lastHeading > MAX_CONTEXT_CHARS * 0.5 ? lastHeading : slice.lastIndexOf('\n');
-    content =
-      (cutAt > 0 ? slice.slice(0, cutAt) : slice) +
-      '\n\n[Note: Remaining content truncated to stay within context limits.]';
-  }
+  const { content, truncated } = truncateContent(cleaned, MAX_SINGLE_CONTEXT_CHARS);
 
   const metadata = [
     `Course Code: ${mod.subjectCode}`,
@@ -44,6 +70,61 @@ export function buildQuizContext(mod: ModuleMeta, rawContent: string): {
   ].join('\n');
 
   return { metadata, content, truncated };
+}
+
+export function buildMultiModuleQuizContext(
+  modules: readonly ModuleMeta[],
+  rawContents: readonly string[],
+): {
+  metadata: string;
+  contentBlock: string;
+  truncated: boolean;
+} {
+  if (modules.length === 1) {
+    const single = buildQuizContext(modules[0]!, rawContents[0] ?? '');
+    return {
+      metadata: single.metadata,
+      contentBlock: ['<module_content>', single.content, '</module_content>'].join('\n'),
+      truncated: single.truncated,
+    };
+  }
+
+  const perModuleLimit = Math.min(
+    MAX_SINGLE_CONTEXT_CHARS,
+    Math.floor(MAX_TOTAL_CONTEXT_CHARS / modules.length),
+  );
+  let anyTruncated = false;
+
+  const sections = modules.map((mod, idx) => {
+    const cleaned = cleanModuleContent(rawContents[idx] ?? '');
+    const { content, truncated } = truncateContent(cleaned, perModuleLimit);
+    if (truncated) anyTruncated = true;
+    return [
+      `<module number="${mod.number}" title="${mod.title}">`,
+      content,
+      '</module>',
+    ].join('\n');
+  });
+
+  const totalHours = modules.reduce((sum, m) => sum + m.hours, 0);
+  const uniqueCos = Array.from(new Set(modules.flatMap((m) => m.cos)));
+  const uniqueBloom = Array.from(new Set(modules.flatMap((m) => m.bloomLevels)));
+  const keywords = Array.from(new Set(modules.flatMap((m) => m.mustCover)));
+
+  const metadata = [
+    `Course Code: ${modules[0]!.subjectCode}`,
+    `Selected Modules (${modules.length}): ${modules.map((m) => `M${m.number} (${m.title})`).join('; ')}`,
+    `Combined Contact Hours: ${totalHours}H`,
+    `Course Outcomes: ${uniqueCos.join(', ')}`,
+    `Bloom Levels: ${uniqueBloom.join(', ')}`,
+    `Syllabus Keywords: ${keywords.join('; ')}`,
+  ].join('\n');
+
+  return {
+    metadata,
+    contentBlock: ['<modules>', ...sections, '</modules>'].join('\n'),
+    truncated: anyTruncated,
+  };
 }
 
 function sharedSystemInstruction(courseLabel: string): string {
@@ -58,37 +139,54 @@ function sharedSystemInstruction(courseLabel: string): string {
   ].join(' ');
 }
 
-export function buildMcqPrompts(mod: ModuleMeta, rawContent: string) {
-  const ctx = buildQuizContext(mod, rawContent);
+export function buildMcqPrompts(
+  modOrMods: ModuleMeta | readonly ModuleMeta[],
+  contentOrContents: string | readonly string[],
+  questionCount: number = DEFAULT_QUESTION_COUNT,
+) {
+  const modules = toModuleArray(modOrMods);
+  const contents = toContentArray(contentOrContents);
+  const ctx = buildMultiModuleQuizContext(modules, contents);
+  const multiNote =
+    modules.length > 1
+      ? ` Distribute the ${questionCount} questions evenly across all selected modules (${modules.map((m) => `M${m.number}`).join(', ')}) and include the module tag (e.g. "M${modules[0]!.number}: ...") in each syllabusTopic.`
+      : '';
+
   return {
     systemInstruction:
-      sharedSystemInstruction(`${mod.subjectCode}, Module ${mod.number}: ${mod.title}`) +
-      ' Create exactly 5 MCQs with 4 unique, plausible options each and 1 unambiguous correct answer. Never use "All of the above" or "None of the above".',
+      sharedSystemInstruction(courseLabelForModules(modules)) +
+      ` Create exactly ${questionCount} MCQs with 4 unique, plausible options each and 1 unambiguous correct answer. Never use "All of the above" or "None of the above". Keep each explanation concise (1-2 sentences).${multiNote}`,
     userPrompt: [
       ctx.metadata,
       '',
-      '<module_content>',
-      ctx.content,
-      '</module_content>',
+      ctx.contentBlock,
       '',
-      'Generate exactly 5 syllabus-grounded MCQs mixing easy, medium, and hard difficulty.',
+      `Generate exactly ${questionCount} syllabus-grounded MCQs mixing easy, medium, and hard difficulty.`,
       'Return JSON: { "questions": [{ "id": "q1", "question": "...", "options": ["...","...","...","..."], "correctIndex": 0, "explanation": "...", "syllabusTopic": "...", "difficulty": "easy|medium|hard" }] }',
     ].join('\n'),
   };
 }
 
-export function buildMathPrompts(mod: ModuleMeta, rawContent: string) {
-  const ctx = buildQuizContext(mod, rawContent);
+export function buildMathPrompts(
+  modOrMods: ModuleMeta | readonly ModuleMeta[],
+  contentOrContents: string | readonly string[],
+) {
+  const modules = toModuleArray(modOrMods);
+  const contents = toContentArray(contentOrContents);
+  const ctx = buildMultiModuleQuizContext(modules, contents);
+  const multiNote =
+    modules.length > 1
+      ? ' Draw from the selected modules (you may combine concepts across modules if natural).'
+      : '';
+
   return {
     systemInstruction:
-      sharedSystemInstruction(`${mod.subjectCode}, Module ${mod.number}: ${mod.title}`) +
-      ' Create 1 self-contained numerical or calculation problem grounded in the module formulas/examples, with clean solvable numbers and stated rounding.',
+      sharedSystemInstruction(courseLabelForModules(modules)) +
+      ` Create 1 self-contained numerical or calculation problem grounded in the module formulas/examples, with clean solvable numbers and stated rounding.${multiNote}`,
     userPrompt: [
       ctx.metadata,
       '',
-      '<module_content>',
-      ctx.content,
-      '</module_content>',
+      ctx.contentBlock,
       '',
       'Generate 1 numerical/worked problem (5 marks) with hint, expectedSteps, exact finalAnswer, acceptedAnswers, numeric tolerance (0..0.05), unit, and complete step-by-step solution.',
       'Return JSON matching MathProblem schema.',
@@ -96,18 +194,26 @@ export function buildMathPrompts(mod: ModuleMeta, rawContent: string) {
   };
 }
 
-export function buildVivaPrompts(mod: ModuleMeta, rawContent: string) {
-  const ctx = buildQuizContext(mod, rawContent);
+export function buildVivaPrompts(
+  modOrMods: ModuleMeta | readonly ModuleMeta[],
+  contentOrContents: string | readonly string[],
+) {
+  const modules = toModuleArray(modOrMods);
+  const contents = toContentArray(contentOrContents);
+  const ctx = buildMultiModuleQuizContext(modules, contents);
+  const multiNote =
+    modules.length > 1
+      ? ' Synthesize or pick a high-value exam question covering the selected modules.'
+      : '';
+
   return {
     systemInstruction:
-      sharedSystemInstruction(`${mod.subjectCode}, Module ${mod.number}: ${mod.title}`) +
-      ' Write 1 university-style 5-mark viva / structured short-answer question requiring clear concepts and keywords.',
+      sharedSystemInstruction(courseLabelForModules(modules)) +
+      ` Write 1 university-style 5-mark viva / structured short-answer question requiring clear concepts and keywords.${multiNote}`,
     userPrompt: [
       ctx.metadata,
       '',
-      '<module_content>',
-      ctx.content,
-      '</module_content>',
+      ctx.contentBlock,
       '',
       'Generate 1 viva question (5 marks) with keyPoints, rubric points, and a concise modelAnswer.',
       'Return JSON matching VivaQuestion schema.',
@@ -116,14 +222,15 @@ export function buildVivaPrompts(mod: ModuleMeta, rawContent: string) {
 }
 
 export function buildMathGradePrompts(
-  mod: ModuleMeta,
+  modOrMods: ModuleMeta | readonly ModuleMeta[],
   problem: MathProblem,
   studentAnswer: string,
   studentWorking: string,
 ) {
+  const modules = toModuleArray(modOrMods);
   return {
     systemInstruction:
-      sharedSystemInstruction(`${mod.subjectCode}, Module ${mod.number}: ${mod.title}`) +
+      sharedSystemInstruction(courseLabelForModules(modules)) +
       ' Grade fairly using university step-marking. Award partial credit for sound method even if arithmetic slips. Keep feedback concise (<= 150 words).',
     userPrompt: [
       `Problem (${problem.marks} marks): ${problem.problem}`,
@@ -140,13 +247,14 @@ export function buildMathGradePrompts(
 }
 
 export function buildVivaGradePrompts(
-  mod: ModuleMeta,
+  modOrMods: ModuleMeta | readonly ModuleMeta[],
   question: VivaQuestion,
   studentAnswer: string,
 ) {
+  const modules = toModuleArray(modOrMods);
   return {
     systemInstruction:
-      sharedSystemInstruction(`${mod.subjectCode}, Module ${mod.number}: ${mod.title}`) +
+      sharedSystemInstruction(courseLabelForModules(modules)) +
       ' Grade fairly on a university rubric. List what went well, missing keywords/points, concise feedback (<= 150 words), tips, and the model answer.',
     userPrompt: [
       `Question (${question.marks} marks): ${question.question}`,

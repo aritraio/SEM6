@@ -1,7 +1,8 @@
+import { DEFAULT_QUESTION_COUNT } from '@/lib/constants';
 import {
+  createMcqQuizSchema,
   GradeResultSchema,
   MathProblemSchema,
-  McqQuizSchema,
   VivaQuestionSchema,
 } from '@/lib/schema';
 import type {
@@ -175,22 +176,27 @@ export function checkMathAnswerDeterministically(
 }
 
 export async function generateMcqQuiz(
-  mod: ModuleMeta,
-  content: string,
+  modules: ModuleMeta | readonly ModuleMeta[],
+  contents: string | readonly string[],
   model: string,
+  questionCount: number = DEFAULT_QUESTION_COUNT,
   signal?: AbortSignal,
   deps?: ClientDeps,
 ): Promise<McqQuiz> {
-  const { systemInstruction, userPrompt } = buildMcqPrompts(mod, content);
+  const { systemInstruction, userPrompt } = buildMcqPrompts(modules, contents, questionCount);
+  const schema = createMcqQuizSchema(questionCount);
+  const maxOutputTokens = Math.min(16_384, Math.max(4096, questionCount * 600 + 2048));
+  const timeoutMs = questionCount >= 15 ? 90_000 : questionCount >= 10 ? 60_000 : 45_000;
   let quiz: McqQuiz;
   try {
     quiz = await generateJson({
       model,
       systemInstruction,
       userPrompt,
-      schema: McqQuizSchema,
+      schema,
       responseSchema: MCQ_RESPONSE_SCHEMA,
-      maxOutputTokens: 3072,
+      maxOutputTokens,
+      timeoutMs,
       signal,
       deps,
     });
@@ -201,9 +207,10 @@ export async function generateMcqQuiz(
         model,
         systemInstruction,
         userPrompt,
-        schema: McqQuizSchema,
+        schema,
         responseSchema: MCQ_RESPONSE_SCHEMA,
-        maxOutputTokens: 3072,
+        maxOutputTokens,
+        timeoutMs,
         signal,
         deps,
       });
@@ -220,47 +227,47 @@ export async function generateMcqQuiz(
 }
 
 export async function generateMathProblem(
-  mod: ModuleMeta,
-  content: string,
+  modules: ModuleMeta | readonly ModuleMeta[],
+  contents: string | readonly string[],
   model: string,
   signal?: AbortSignal,
   deps?: ClientDeps,
 ): Promise<MathProblem> {
-  const { systemInstruction, userPrompt } = buildMathPrompts(mod, content);
+  const { systemInstruction, userPrompt } = buildMathPrompts(modules, contents);
   return generateJson({
     model,
     systemInstruction,
     userPrompt,
     schema: MathProblemSchema,
     responseSchema: MATH_PROBLEM_RESPONSE_SCHEMA,
-    maxOutputTokens: 2048,
+    maxOutputTokens: 3072,
     signal,
     deps,
   });
 }
 
 export async function generateVivaQuestion(
-  mod: ModuleMeta,
-  content: string,
+  modules: ModuleMeta | readonly ModuleMeta[],
+  contents: string | readonly string[],
   model: string,
   signal?: AbortSignal,
   deps?: ClientDeps,
 ): Promise<VivaQuestion> {
-  const { systemInstruction, userPrompt } = buildVivaPrompts(mod, content);
+  const { systemInstruction, userPrompt } = buildVivaPrompts(modules, contents);
   return generateJson({
     model,
     systemInstruction,
     userPrompt,
     schema: VivaQuestionSchema,
     responseSchema: VIVA_QUESTION_RESPONSE_SCHEMA,
-    maxOutputTokens: 2048,
+    maxOutputTokens: 3072,
     signal,
     deps,
   });
 }
 
 export async function gradeMathAnswer(
-  mod: ModuleMeta,
+  modules: ModuleMeta | readonly ModuleMeta[],
   problem: MathProblem,
   studentAnswer: string,
   studentWorking: string,
@@ -269,7 +276,7 @@ export async function gradeMathAnswer(
   deps?: ClientDeps,
 ): Promise<GradeResult> {
   const { systemInstruction, userPrompt } = buildMathGradePrompts(
-    mod,
+    modules,
     problem,
     studentAnswer,
     studentWorking,
@@ -280,28 +287,28 @@ export async function gradeMathAnswer(
     userPrompt,
     schema: GradeResultSchema,
     responseSchema: GRADE_RESULT_RESPONSE_SCHEMA,
-    maxOutputTokens: 2048,
+    maxOutputTokens: 3072,
     signal,
     deps,
   });
 }
 
 export async function gradeVivaAnswer(
-  mod: ModuleMeta,
+  modules: ModuleMeta | readonly ModuleMeta[],
   question: VivaQuestion,
   studentAnswer: string,
   model: string,
   signal?: AbortSignal,
   deps?: ClientDeps,
 ): Promise<GradeResult> {
-  const { systemInstruction, userPrompt } = buildVivaGradePrompts(mod, question, studentAnswer);
+  const { systemInstruction, userPrompt } = buildVivaGradePrompts(modules, question, studentAnswer);
   return generateJson({
     model,
     systemInstruction,
     userPrompt,
     schema: GradeResultSchema,
     responseSchema: GRADE_RESULT_RESPONSE_SCHEMA,
-    maxOutputTokens: 2048,
+    maxOutputTokens: 3072,
     signal,
     deps,
   });

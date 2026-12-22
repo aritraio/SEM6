@@ -201,7 +201,7 @@ test.describe('AI Quizzer & Settings key management', () => {
       });
     });
 
-    await page.goto('/#/quiz/BCA60117/3?mode=mcq');
+    await page.goto('/#/quiz/BCA60117/3?mode=mcq&count=5');
     await expect(page.getByRole('button', { name: 'Submit answer' })).toBeVisible();
 
     expect(capturedUrl).not.toContain(FAKE_KEY);
@@ -364,7 +364,7 @@ test.describe('AI Quizzer & Settings key management', () => {
     });
 
     // 400 invalid key
-    await page.goto('/#/quiz/BCA60117/3?mode=mcq');
+    await page.goto('/#/quiz/BCA60117/3?mode=mcq&count=5');
     await expect(page.getByText(/API key was rejected/i)).toBeVisible();
 
     // 404 model not found
@@ -393,7 +393,7 @@ test.describe('AI Quizzer & Settings key management', () => {
 
     // Safety block
     scenario = 'safety';
-    await page.goto('/#/quiz/BCA60117/3?mode=mcq');
+    await page.goto('/#/quiz/BCA60117/3?mode=mcq&count=5');
     await page.reload();
     await expect(page.getByText(/response was blocked/i)).toBeVisible();
 
@@ -410,5 +410,66 @@ test.describe('AI Quizzer & Settings key management', () => {
       'true',
     );
     await context.setOffline(false);
+  });
+
+  test('launcher supports multi-module selection, question count (5/10/15/20), and timer (60/90/120)', async ({
+    page,
+  }) => {
+    await seedKey(page);
+    let capturedBody = '';
+
+    await page.route(GEMINI_GLOB, async (route) => {
+      capturedBody = route.request().postData() ?? '';
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(
+          geminiJsonBody({
+            questions: Array.from({ length: 15 }, (_, idx) => ({
+              id: `q${idx + 1}`,
+              question: `Question ${idx + 1}?`,
+              options: ['Alpha', 'Beta', 'Gamma', 'Delta'],
+              correctIndex: 0,
+              explanation: 'Alpha is correct.',
+              syllabusTopic: `M${idx % 2 === 0 ? 1 : 3}: Topic`,
+              difficulty: 'easy',
+            })),
+          }),
+        ),
+      });
+    });
+
+    await page.goto('/#/quiz?subject=BCA60117&module=1');
+    // Defaults: 10 questions, 90s
+    await expect(page.getByRole('radio', { name: '10', exact: true })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+    await expect(page.getByRole('radio', { name: '90s', exact: true })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+
+    // Select M3 in addition to M1, choose 15 questions and 120s timer
+    await page.getByRole('button', { name: /^M3$/ }).click();
+    await expect(page.getByText(/Selected \(2\):/)).toBeVisible();
+    await page.getByRole('radio', { name: '15', exact: true }).click();
+    await page.getByRole('radio', { name: '120s', exact: true }).click();
+
+    await page.getByRole('button', { name: /Start quiz/ }).click();
+    await expect(page).toHaveURL(/#\/quiz\/BCA60117\/1,3\?mode=mcq&time=120&count=15/);
+    await expect(page.getByText('MCQ · Question 1 of 15')).toBeVisible();
+    await expect(page.getByText('2:00')).toBeVisible();
+    const payload = JSON.parse(capturedBody) as {
+      systemInstruction: { parts: { text: string }[] };
+      contents: { parts: { text: string }[] }[];
+      generationConfig: Record<string, unknown>;
+    };
+    const userText = payload.contents[0]?.parts[0]?.text ?? '';
+    const sysText = payload.systemInstruction.parts[0]?.text ?? '';
+    expect(userText).toContain('<module number="1"');
+    expect(userText).toContain('<module number="3"');
+    expect(sysText).toContain('exactly 15 MCQs');
+    expect(payload.generationConfig.temperature).toBeUndefined();
   });
 });

@@ -1,7 +1,21 @@
-export const APP_NAME = 'BCA Sem-6 Hub';
-export const APP_SHORT_NAME = 'BCA6 Hub';
+export const APP_NAME = 'Study Hub';
+export const APP_SHORT_NAME = 'Study Hub';
 export const APP_VERSION = __APP_VERSION__;
-export const DEFAULT_MODEL_ID = 'gemini-2.5-flash';
+export const DEFAULT_MODEL_ID = 'gemini-3.8-flash';
+
+export const LEGACY_MODEL_MIGRATIONS: Readonly<Record<string, string>> = {
+  'gemini-2.5-flash': 'gemini-3.8-flash',
+  'gemini-2.5-flash-lite': 'gemini-3.5-flash-lite',
+  'gemini-2.5-pro': 'gemini-3.1-pro-preview',
+};
+
+export const QUESTION_COUNT_OPTIONS = [5, 10, 15, 20] as const;
+export type QuestionCount = (typeof QUESTION_COUNT_OPTIONS)[number];
+export const DEFAULT_QUESTION_COUNT: QuestionCount = 10;
+
+export const QUESTION_TIME_OPTIONS = [60, 90, 120] as const;
+export type QuestionTimeSeconds = (typeof QUESTION_TIME_OPTIONS)[number];
+export const DEFAULT_QUESTION_TIME_SECONDS: QuestionTimeSeconds = 90;
 
 export const STORAGE_KEYS = {
   settings: 'bca6:v1:settings',

@@ -5,6 +5,7 @@ import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { Skeleton } from '@/components/ui/Skeleton';
+import { formatModulesShort } from '@/lib/quizConfig';
 import type { ModuleMeta } from '@/types';
 
 const MarkdownRenderer = lazy(() =>
@@ -22,6 +23,7 @@ export interface ReviewItem {
 
 export interface ResultsScreenProps {
   module: ModuleMeta;
+  modules?: readonly ModuleMeta[];
   score: number;
   maxScore: number;
   weakTopics: readonly string[];
@@ -31,12 +33,22 @@ export interface ResultsScreenProps {
 
 export function ResultsScreen({
   module,
+  modules,
   score,
   maxScore,
   weakTopics,
   reviewItems,
   onTryAgain,
 }: ResultsScreenProps) {
+  const effectiveModules = modules && modules.length > 0 ? modules : [module];
+  const isMultiModule = effectiveModules.length > 1;
+  const scopeLabel = isMultiModule
+    ? `${module.subjectCode} · ${formatModulesShort(effectiveModules)}`
+    : `${module.subjectCode} · Module ${module.number}: ${module.title}`;
+  const backHref = isMultiModule
+    ? `/subject/${module.subjectCode}`
+    : `/subject/${module.subjectCode}/module/${module.number}`;
+  const backLabel = isMultiModule ? 'Back to subject' : 'Back to module';
   const pct = maxScore > 0 ? Math.round((score / maxScore) * 100) : 0;
   const headline = pct >= 80 ? 'Nice work!' : pct >= 50 ? 'Almost there' : 'Keep practising';
   const strokeColor =
@@ -80,9 +92,7 @@ export function ResultsScreen({
 
         <div className="space-y-1">
           <h2 className="text-2xl font-bold text-fg">{headline}</h2>
-          <p className="text-sm text-muted">
-            {module.subjectCode} · Module {module.number}: {module.title}
-          </p>
+          <p className="text-sm text-muted">{scopeLabel}</p>
         </div>
 
         {weakTopics.length > 0 && (
@@ -152,10 +162,10 @@ export function ResultsScreen({
           Try again
         </Button>
         <Link
-          to={`/subject/${module.subjectCode}/module/${module.number}`}
+          to={backHref}
           className="inline-flex min-h-11 items-center justify-center rounded-xl border border-line bg-surface-2 px-4 py-2 text-base font-semibold text-fg hover:border-accent/40"
         >
-          Back to module
+          {backLabel}
         </Link>
         <Link
           to="/quiz"

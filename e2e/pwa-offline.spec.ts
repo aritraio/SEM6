@@ -45,7 +45,7 @@ test.describe('PWA installability, CSP, and full offline experience', () => {
       name: string;
       icons: { src: string; sizes: string; purpose?: string }[];
     };
-    expect(manifest.name).toBe('BCA Sem-6 Hub');
+    expect(manifest.name).toBe('Study Hub');
     expect(manifest.icons.length).toBeGreaterThanOrEqual(3);
     for (const icon of manifest.icons) {
       const iconRes = await request.get(`/${icon.src.replace(/^\.\//, '')}`);

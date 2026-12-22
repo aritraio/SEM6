@@ -4,6 +4,7 @@ import { Card } from '@/components/ui/Card';
 import { IconButton } from '@/components/ui/IconButton';
 import { useSettings } from '@/context/SettingsContext';
 import { useInstallPrompt } from '@/hooks/useInstallPrompt';
+import { APP_NAME } from '@/lib/constants';
 
 export function InstallCard({ variant = 'card' }: { variant?: 'card' | 'row' }) {
   const { settings, dismissInstallPrompt } = useSettings();
@@ -62,7 +63,7 @@ export function InstallCard({ variant = 'card' }: { variant?: 'card' | 'row' }) 
     <Card className="flex items-start gap-3 border-[color-mix(in_srgb,var(--hue-indigo)_35%,transparent)] bg-[color-mix(in_srgb,var(--hue-indigo)_8%,var(--surface))]">
       <Download className="mt-0.5 h-5 w-5 shrink-0 text-accent" aria-hidden="true" />
       <div className="min-w-0 flex-1 space-y-2">
-        <p className="text-sm font-bold text-fg">Install BCA Sem-6 Hub</p>
+        <p className="text-sm font-bold text-fg">Install {APP_NAME}</p>
         {canPrompt ? (
           <>
             <p className="text-xs text-muted">

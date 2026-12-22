@@ -15,6 +15,7 @@ export interface MathCardProps {
   grading: boolean;
   result: GradeResult | null;
   online: boolean;
+  timedOut?: boolean;
   onSubmit: (finalAnswer: string, working: string) => void;
   onFinish: () => void;
 }
@@ -24,6 +25,7 @@ export function MathCard({
   grading,
   result,
   online,
+  timedOut = false,
   onSubmit,
   onFinish,
 }: MathCardProps) {
@@ -117,6 +119,15 @@ export function MathCard({
               )}
             </div>
           </div>
+
+          {timedOut && (
+            <p
+              role="status"
+              className="rounded-xl border border-[color-mix(in_srgb,var(--hue-amber)_35%,transparent)] bg-[color-mix(in_srgb,var(--hue-amber)_10%,var(--surface))] px-3.5 py-2.5 text-xs font-medium text-warning"
+            >
+              Time&apos;s up — your work is preserved. Finish up and submit when ready.
+            </p>
+          )}
 
           {!online && (
             <p className="text-xs text-warning">
